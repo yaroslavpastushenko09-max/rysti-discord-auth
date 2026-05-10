@@ -14,14 +14,14 @@ const sb = createClient(
 );
 
 app.get("/", (req, res) => {
-  res.send("Rysti Discord Auth Backend ������");
+  res.send("Rysti Discord Auth Backend працює");
 });
 
 app.get("/api/discord/login", (req, res) => {
   const user_id = req.query.user_id;
 
   if (!user_id) {
-    return res.status(400).send("���� user_id");
+    return res.status(400).send("Немає user_id");
   }
 
   const url = new URL("https://discord.com/oauth2/authorize");
@@ -29,7 +29,10 @@ app.get("/api/discord/login", (req, res) => {
   url.searchParams.set("client_id", process.env.DISCORD_CLIENT_ID);
   url.searchParams.set("redirect_uri", process.env.DISCORD_REDIRECT_URI);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "identify email");
+
+  // ОЦЕ ВАЖЛИВО: guilds.join додає людину на сервер
+  url.searchParams.set("scope", "identify email guilds.join");
+
   url.searchParams.set("state", user_id);
 
   res.redirect(url.toString());
@@ -40,7 +43,7 @@ app.get("/api/discord/callback", async (req, res) => {
     const { code, state } = req.query;
 
     if (!code || !state) {
-      return res.status(400).send("���� code ��� state");
+      return res.status(400).send("Немає code або state");
     }
 
     const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
@@ -75,6 +78,26 @@ app.get("/api/discord/callback", async (req, res) => {
     const avatar = user.avatar
       ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`
       : null;
+
+    // Додаємо користувача на Discord сервер
+    const joinRes = await fetch(
+      `https://discord.com/api/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.id}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          access_token: tokenData.access_token
+        })
+      }
+    );
+
+    if (!joinRes.ok) {
+      const joinError = await joinRes.text();
+      console.log("GUILD JOIN ERROR:", joinError);
+    }
 
     const { error } = await sb
       .from("profiles")
